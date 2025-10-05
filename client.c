@@ -1,15 +1,8 @@
 #include <stdlib.h>
-#include <string.h>
 #include <unistd.h>
 #include <arpa/inet.h>
 #include <stdio.h>
-
-#define PORT 8080
-
-void error(char error_message[]) {
-    perror(error_message);
-    exit(EXIT_FAILURE);
-}
+#include "lib.h"
 
 int connect_to_server() {
     int client_socket;
@@ -34,22 +27,43 @@ int connect_to_server() {
         error("connection failed");
     }
 
-    printf("Connected to server!\n");
+    printf("Connected to server\n");
     return client_socket;
+}
+
+// send public key to server.
+void send_public_key(int socket, uint64_t public_exponent, uint64_t modulus) {
+    unsigned char public_key_message[16];
+    
+    unsigned char public_exponent_bytes[8];
+    uint64_to_bytes(public_exponent, public_exponent_bytes);
+    
+    unsigned char modulus_bytes[8];
+    uint64_to_bytes(modulus, modulus_bytes);
+
+    for (size_t index = 0; index < 8; index++){
+        public_key_message[index] = public_exponent_bytes[index];
+        public_key_message[index+8] = modulus_bytes[index];
+    }
+
+    send(socket, public_key_message, sizeof(public_key_message), 0);
 }
 
 int main() {
     int client_socket = connect_to_server();
+    RsaValues rsa_values = get_rsa_values();
 
-    char message[] = "drake";
-    send(client_socket, message, sizeof(message), 0);
-    printf("client sent: %s\n", message);
+    send_public_key(client_socket, rsa_values.public_exponent, rsa_values.modulus);
 
+    unsigned char encrypted_message[8] = {0};
+    recv(client_socket, encrypted_message, sizeof(encrypted_message), 0);
 
-    char buffer[1024] = {0};
-    int bytes_read = recv(client_socket, buffer, sizeof(buffer), 0);
-    buffer[bytes_read] = '\0';
-    printf("client received: %s\n", buffer);
+    uint64_t encrypted_message_integer = bytes_to_uint64(encrypted_message, sizeof(encrypted_message));
+    uint64_t decrypted_message_integer = modular_exponent(encrypted_message_integer, rsa_values.private_exponent, rsa_values.modulus);
+
+    unsigned char decrypted_message[8] = {0};
+    integer_to_bytes(decrypted_message_integer, decrypted_message, sizeof(decrypted_message));
+    printf("decrypted message: %s\n", decrypted_message);
 
     close(client_socket);
     return 0;
